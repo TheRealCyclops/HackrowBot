@@ -54,13 +54,19 @@ def request_status(msgs, current):
         if human(m) and word(m, "finished"): new = "Finished"
     return new
 
-def due(text, year):
+def due(text, now):
     m = re.search(r"\*\*Due:\*\* (.+)", text)
     if not m: return None
     d = re.search(r"(\d{1,2}) ([A-Z][a-z]{2})", m[1]); t = re.search(r"(\d{1,2})(?::(\d\d))? ?(am|pm)", m[1])
     if not d: return None
     h = (int(t[1]) % 12 + (12 if t[3] == "pm" else 0)) if t else 23
-    return datetime.strptime(f"{d[1]} {d[2]} {year}", "%d %b %Y").replace(hour=h, minute=int(t[2] or 0) if t else 59, tzinfo=IST)
+    dates = []  # no year is written, so take the one that puts the date closest to today
+    for year in (now.year - 1, now.year, now.year + 1):
+        try: dates.append(datetime.strptime(f"{d[1]} {d[2]} {year}", "%d %b %Y"))
+        except ValueError: pass  # 29 Feb outside a leap year
+    if not dates: return None
+    best = min(dates, key=lambda x: abs((x.date() - now.date()).days))
+    return best.replace(hour=h, minute=int(t[2] or 0) if t else 59, tzinfo=IST)
 
 def clock(d): return d.strftime("%I:%M %p").lstrip("0").replace(":00", "").lower()
 def link(t): return f"https://discord.com/channels/{GUILD}/{t['id']}"
@@ -135,7 +141,7 @@ def main():
                 print(key, th["name"], cur, "->", new)
                 if note: say(th["id"], note)
             if kinds is STATUS:
-                tasks.append({"id": th["id"], "title": th["name"], "status": new, "due": due(st["content"], now.year),
+                tasks.append({"id": th["id"], "title": th["name"], "status": new, "due": due(st["content"], now),
                               "team": "Partnerships" if key == "ptasks" else next((n for n in names if n in TEAMS), None)})
     if 18 <= now.hour < 20:
         for team, (key, role) in TEAMS.items():
